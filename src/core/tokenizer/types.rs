@@ -333,6 +333,15 @@ pub struct Tokenizer {
     ///
     /// Behind an `Arc` so a clone shares it; immutable once built.
     pub(super) end_of_word_suffix: Option<Arc<str>>,
+    /// `model.continuing_subword_prefix`: the marker a BPE model prepends to
+    /// every symbol after the first before merging.
+    ///
+    /// A word `abc` with `##` is seeded as `a`, `##b`, `##c`, so a continuation
+    /// piece is distinct from the same spelling at a word boundary.
+    pub(super) continuing_subword_prefix: Option<Arc<str>>,
+    /// `model.ignore_merges`: a vocabulary hit for the whole pre-token wins
+    /// before BPE applies its boundary markers.
+    pub(super) ignore_merges: bool,
 }
 
 impl Clone for Tokenizer {
@@ -388,6 +397,8 @@ impl Clone for Tokenizer {
             use_pcre2: self.use_pcre2,
             byte_fallback: self.byte_fallback.clone(),
             end_of_word_suffix: self.end_of_word_suffix.clone(),
+            continuing_subword_prefix: self.continuing_subword_prefix.clone(),
+            ignore_merges: self.ignore_merges,
         }
     }
 }
