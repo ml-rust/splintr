@@ -291,6 +291,8 @@ impl Tokenizer {
             use_pcre2: false,
             byte_fallback: None,
             end_of_word_suffix: None,
+            continuing_subword_prefix: None,
+            ignore_merges: false,
         })
     }
 
@@ -684,6 +686,8 @@ impl Tokenizer {
             use_pcre2: false,
             byte_fallback: None,
             end_of_word_suffix: None,
+            continuing_subword_prefix: None,
+            ignore_merges: false,
         })
     }
 
@@ -745,6 +749,20 @@ impl Tokenizer {
     /// suffix, which is how every non-CLIP file in the corpus spells its absence.
     pub(crate) fn with_end_of_word_suffix(mut self, suffix: Option<&str>) -> Self {
         self.end_of_word_suffix = suffix.filter(|s| !s.is_empty()).map(Arc::from);
+        self
+    }
+
+    /// Attach `model.continuing_subword_prefix`, the marker prepended to every
+    /// BPE symbol after the first before merging.
+    pub(crate) fn with_continuing_subword_prefix(mut self, prefix: Option<&str>) -> Self {
+        self.continuing_subword_prefix = prefix.filter(|p| !p.is_empty()).map(Arc::from);
+        self
+    }
+
+    /// Attach `model.ignore_merges`, which lets a whole pre-token vocabulary
+    /// entry win before BPE's boundary-marker processing.
+    pub(crate) fn with_ignore_merges(mut self, ignore_merges: bool) -> Self {
+        self.ignore_merges = ignore_merges;
         self
     }
 

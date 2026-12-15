@@ -755,6 +755,12 @@ pub(crate) struct Seed {
     /// The id this symbol already stands for, used verbatim when no merge
     /// absorbed it. `None` defers to the ordinary `id_encoder` lookup.
     pub(crate) id: Option<u32>,
+    /// Whether an absent `id` must remain unresolved instead of falling back
+    /// to a lookup of the seed's surface.
+    ///
+    /// Continuation-prefixed BPE symbols use the raw surface for merge ranks
+    /// but a decorated spelling for their vocabulary lookup.
+    pub(crate) force_id: bool,
 }
 
 /// [`byte_pair_encode_pieces_seeded`] over a segmentation the caller supplies,
@@ -849,6 +855,7 @@ mod tests {
                 start,
                 len: 1,
                 id: None,
+                force_id: false,
             })
             .collect();
         seeds[4].len = 5;
@@ -874,16 +881,19 @@ mod tests {
                 start: 0,
                 len: 1,
                 id: Some(99),
+                force_id: false,
             },
             Seed {
                 start: 1,
                 len: 1,
                 id: None,
+                force_id: false,
             },
             Seed {
                 start: 2,
                 len: 1,
                 id: None,
+                force_id: false,
             },
         ];
         let out = byte_pair_encode_pieces_presegmented(

@@ -8,6 +8,12 @@ Releases before `0.11.0` predate this file; their contents are in the git histor
 
 ## [Unreleased]
 
+### Added
+
+- HuggingFace BPE `tokenizer.json` files with a non-empty
+  `model.continuing_subword_prefix` now load and tokenize their continuation
+  symbols before applying BPE merges.
+
 ## [0.22.2] - 2026-11-06
 
 ### Changed
