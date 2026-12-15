@@ -301,20 +301,12 @@ fn build_bpe(
         .unwrap_or(false);
 
     // `continuing_subword_prefix` marks every symbol of a word except the
-    // first, which changes what BPE starts from just as decisively as the
-    // end-of-word suffix does. Nothing here implements it, and a vocabulary
-    // that sets it would tokenize plausibly and wrongly — the failure mode that
-    // silently-ignored model fields keep producing — so it is refused. Empty is
-    // the same as absent: CLIP declares `""`, meaning no prefix.
-    if let Some(prefix) = model
+    // first. Empty is the same as absent: CLIP declares `""`, meaning no
+    // prefix.
+    let prefix = model
         .get("continuing_subword_prefix")
         .and_then(Value::as_str)
-        .filter(|p| !p.is_empty())
-    {
-        return Err(HfJsonError::UnsupportedModelField(format!(
-            "model.continuing_subword_prefix = {prefix:?}"
-        )));
-    }
+        .filter(|p| !p.is_empty());
     // `end_of_word_suffix` marks the last symbol of a word, which changes what
     // BPE starts from — and therefore which entries it can reach. Empty is the
     // same as absent, which is how every non-CLIP file in the corpus spells it.
@@ -335,7 +327,11 @@ fn build_bpe(
     };
 
     let unreachable = match &merge_rules {
-        Some(rules) if !ignore_merges => unreachable_tokens(
+        // A continuation prefix changes the BPE seed symbols. Keeping every
+        // vocabulary entry is correct there: the marked encoder bypasses the
+        // whole-chunk lookup and reaches entries only through an explicit seed
+        // or merge. The existing reachability pass assumes character seeds.
+        Some(rules) if !ignore_merges && prefix.is_none() => unreachable_tokens(
             rules,
             vocab,
             suffix,
@@ -614,7 +610,9 @@ fn build_bpe(
         .with_special_decode_ids(parse_special_decode_ids(root))
         .with_normalizer(Normalizer::new(parse_norm_ops(root.get("normalizer"))?))
         .with_byte_fallback(byte_fallback)
-        .with_end_of_word_suffix(suffix);
+        .with_end_of_word_suffix(suffix)
+        .with_continuing_subword_prefix(prefix)
+        .with_ignore_merges(ignore_merges);
     Ok(Backend::Bpe(tok))
 }
 

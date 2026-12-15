@@ -24,8 +24,13 @@ impl Tokenizer {
         // answered before any of this, not inside the merge. By the time BPE
         // runs, a chunk already in the vocabulary has been emitted whole, and
         // that whole is the *unsuffixed* spelling, which no complete word can be.
-        if let Some(suffix) = self.end_of_word_suffix.as_deref() {
-            return self.encode_suffixed_bytes_into(bytes, suffix, out);
+        if self.end_of_word_suffix.is_some() || self.continuing_subword_prefix.is_some() {
+            return self.encode_marked_bytes_into(
+                bytes,
+                self.continuing_subword_prefix.as_deref(),
+                self.end_of_word_suffix.as_deref(),
+                out,
+            );
         }
         self.encode_unsuffixed_bytes_into(bytes, out)
     }

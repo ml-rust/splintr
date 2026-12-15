@@ -309,6 +309,7 @@ impl Tokenizer {
                 start: buf.len(),
                 len: spelling.len(),
                 id: Some(id),
+                force_id: false,
             });
             buf.extend_from_slice(spelling);
             Some(())
@@ -334,6 +335,7 @@ impl Tokenizer {
                     start: buf.len(),
                     len: ch_bytes.len(),
                     id: Some(id),
+                    force_id: false,
                 });
                 buf.extend_from_slice(ch_bytes);
                 continue;
