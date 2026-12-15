@@ -434,11 +434,18 @@ fn resolve(
     id_encoder: &Encoder,
     seeds: Option<&[Seed]>,
 ) -> Option<u32> {
-    seeds
+    if let Some(seed) = seeds
         .and_then(|seeds| seeds.get(index))
         .filter(|seed| seed.len == node.len)
-        .and_then(|seed| seed.id)
-        .or_else(|| id_encoder.get(slice))
+    {
+        if seed.force_id {
+            return seed.id;
+        }
+        if let Some(id) = seed.id {
+            return Some(id);
+        }
+    }
+    id_encoder.get(slice)
 }
 
 /// Link, merge, and collect the result as [`Piece`]s, reporting byte spans the
@@ -472,13 +479,17 @@ pub(super) fn merge_and_collect(
     while curr != usize::MAX {
         let node = &nodes[curr];
         let slice = &piece[node.start..node.start + node.len];
+        let forced_unresolved = seeds
+            .and_then(|seeds| seeds.get(curr))
+            .filter(|seed| seed.len == node.len)
+            .is_some_and(|seed| seed.force_id && seed.id.is_none());
 
         if let Some(id) = resolve(slice, node, curr, id_encoder, seeds) {
             if let Some((start, len)) = unresolved_run.take() {
                 result.push(Piece::Unresolved { start, len });
             }
             result.push(Piece::Token(id));
-        } else {
+        } else if !forced_unresolved {
             // Fallback: if somehow we have an unknown token, try to encode bytes individually
             // This shouldn't happen with a proper BPE vocabulary that covers all bytes
             for (offset, &byte) in slice.iter().enumerate() {
@@ -510,6 +521,17 @@ pub(super) fn merge_and_collect(
                             unresolved_run = Some((byte_start, 1));
                         }
                     }
+                }
+            }
+        } else {
+            let byte_start = node.start;
+            match &mut unresolved_run {
+                Some((start, len)) if *start + *len == byte_start => *len += node.len,
+                _ => {
+                    if let Some((start, len)) = unresolved_run.take() {
+                        result.push(Piece::Unresolved { start, len });
+                    }
+                    unresolved_run = Some((byte_start, node.len));
                 }
             }
         }
