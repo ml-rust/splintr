@@ -40,6 +40,7 @@ impl Tokenizer {
             buf.push_str(text);
             let mut seeds = Vec::with_capacity(text.chars().count());
             for (index, (start, c)) in text.char_indices().enumerate() {
+                let is_last = start + c.len_utf8() == text.len();
                 seeds.push(Seed {
                     start,
                     len: c.len_utf8(),
@@ -54,6 +55,11 @@ impl Tokenizer {
                                 crate::core::scratch::with_text(|symbol| {
                                     symbol.push_str(prefix);
                                     symbol.push(c);
+                                    if is_last {
+                                        if let Some(suffix) = suffix {
+                                            symbol.push_str(suffix);
+                                        }
+                                    }
                                     self.chunk_encoder().get(symbol.as_bytes())
                                 })
                             })

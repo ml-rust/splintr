@@ -68,6 +68,23 @@ fn continuation_prefix_and_word_suffix_share_the_last_symbol() {
 }
 
 #[test]
+fn unmerged_final_continuation_symbol_includes_word_suffix() {
+    let json = r###"{
+      "model": {
+        "type": "BPE",
+        "continuing_subword_prefix": "##",
+        "end_of_word_suffix": "</w>",
+        "vocab": {"a": 0, "##b": 1, "##b</w>": 2},
+        "merges": []
+      }
+    }"###;
+    let tokenizer = from_json_bytes(json.as_bytes()).expect("prefixed and suffixed BPE json loads");
+
+    // With no merges, the final continuation seed must resolve `##b</w>`, not `##b`.
+    assert_eq!(tokenizer.encode_raw("ab"), vec![0, 2]);
+}
+
+#[test]
 fn missing_continuation_token_does_not_fall_back_to_the_bare_symbol() {
     let json = r###"{
       "model": {
