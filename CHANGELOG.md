@@ -8,20 +8,21 @@ Releases before `0.11.0` predate this file; their contents are in the git histor
 
 ## [Unreleased]
 
+## [0.22.3] - 2026-12-27
+
 ### Added
 
-- HuggingFace BPE `tokenizer.json` files with a non-empty
-  `model.continuing_subword_prefix` now load and tokenize their continuation
-  symbols before applying BPE merges.
-- `tokenizer.json` files with a `CharDelimiterSplit` or, for BPE, a `BertPreTokenizer` now load.
+- Hugging Face BPE tokenizer files with a continuing subword prefix now load and mark continuation symbols before merging.
+- Tokenizer files using single-character delimiter splitting or BERT pre-tokenization with BPE now load.
 
 ### Fixed
 
-- `\w` and `\d` in the expressions of a `tokenizer.json` or `Tokenizer::new` match letters and digits outside ASCII, as in HuggingFace and tiktoken.
-- The `Whitespace` pre-tokenizer drops whitespace instead of returning it as tokens.
-- WordPiece `tokenizer.json` files run the normalizer and pre-tokenizer they declare instead of always BERT's.
-- The `pcre2` backend tokenizes with the Kimi vocabularies, where most text gave no tokens.
-- The `pcre2` backend splits text with U+180E, and `\p{Han}` next to CJK punctuation, like the default backend.
+- Word and digit classes in tokenizer expressions now match non-ASCII letters and digits.
+- The whitespace pre-tokenizer now drops whitespace instead of emitting it as tokens.
+- WordPiece tokenizer files now run the normalizer and pre-tokenizer they declare.
+- The optional PCRE2 backend now tokenizes Kimi vocabularies correctly.
+- The optional PCRE2 backend now matches default splitting for Mongolian vowel separators and Han characters next to CJK punctuation.
+- Updated the built-in regex engine for Unicode word boundary fixes.
 
 ## [0.22.2] - 2026-11-06
 
