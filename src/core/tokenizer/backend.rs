@@ -60,6 +60,12 @@ impl RegexBackend {
     }
 }
 
+/// `pattern` with `\w`, `\d` and `\b` in their Unicode meaning, which is how
+/// HuggingFace's and tiktoken's engines read them and regexr does not unless told.
+pub(crate) fn with_unicode_classes(pattern: &str) -> String {
+    format!("(?u){pattern}")
+}
+
 /// Compile one pre-tokenizer expression on the selected backend.
 ///
 /// The single place that knows how each backend is configured (PCRE2 needs
@@ -78,7 +84,8 @@ pub(super) fn compile_pattern(
         }
         regex_builder.utf(true);
         regex_builder.ucp(true);
-        return Ok(RegexBackend::Pcre2(regex_builder.build(pattern)?));
+        let pattern = for_pcre2(pattern);
+        return Ok(RegexBackend::Pcre2(regex_builder.build(&pattern)?));
     }
     #[cfg(not(feature = "pcre2"))]
     let _ = use_pcre2;
@@ -95,8 +102,114 @@ pub(super) fn compile_pattern(
         return Ok(RegexBackend::Scanner(scan));
     }
 
-    let regex = RegexBuilder::new(pattern).jit(use_jit).build()?;
+    let regex = RegexBuilder::new(&with_unicode_classes(pattern))
+        .jit(use_jit)
+        .build()?;
     Ok(RegexBackend::Regexr(Box::new(regex)))
+}
+
+/// `pattern` with the syntax PCRE2 reads differently spelled its way.
+///
+/// PCRE2 has no class intersection: it reads the `&&[` in `[\p{Lu}&&[^\p{Han}]]`
+/// as members of the class and the last `]` as a literal, which then matches
+/// nothing. Such a class becomes a class behind a lookahead for each other side.
+/// Its `\s` also matches U+180E, which Unicode took out of the spaces in 6.3, so
+/// `\s` is named by its property. And its `\p{Han}` takes in every character used
+/// with Han, such as `。`, unless it is asked for the script alone.
+#[cfg(feature = "pcre2")]
+fn for_pcre2(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len() + 32);
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => push_escape(&mut out, &mut chars),
+            '[' => push_class(&mut out, &mut chars),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(feature = "pcre2")]
+fn push_escape(out: &mut String, chars: &mut std::str::Chars<'_>) {
+    match chars.next() {
+        Some(p @ ('p' | 'P')) => {
+            let name = chars
+                .as_str()
+                .strip_prefix('{')
+                .and_then(|s| s.split_once('}'));
+            // Only a script compiles with this prefix.
+            let script = name.map(|(name, _)| format!("{{sc:{name}}}"));
+            match script.filter(|s| Pcre2Regex::new(&format!(r"\p{s}")).is_ok()) {
+                Some(script) => {
+                    out.extend(['\\', p]);
+                    out.push_str(&script);
+                    chars.find(|&c| c == '}');
+                }
+                None => out.extend(['\\', p]),
+            }
+        }
+        Some('s') => out.push_str(r"\p{White_Space}"),
+        Some('S') => out.push_str(r"\P{White_Space}"),
+        Some(c) => out.extend(['\\', c]),
+        None => out.push('\\'),
+    }
+}
+
+/// Copy one class whose `[` has been read, up to and with its `]`.
+#[cfg(feature = "pcre2")]
+fn push_class(out: &mut String, chars: &mut std::str::Chars<'_>) {
+    let negated = chars.as_str().starts_with('^');
+    if negated {
+        chars.next();
+    }
+    let mut sides = vec![String::new()];
+    let mut depth = 0;
+    // A `]` in the first place is a member.
+    let mut first = true;
+    while let Some(c) = chars.next() {
+        let next_is = |want| chars.as_str().starts_with(want);
+        let intersects = c == '&' && depth == 0 && next_is('&');
+        let Some(side) = sides.last_mut() else { break };
+        match c {
+            '\\' => push_escape(side, chars),
+            '&' if intersects => {
+                chars.next();
+                sides.push(String::new());
+            }
+            '[' => {
+                depth += 1;
+                side.push(c);
+            }
+            ']' if depth == 0 && !first => break,
+            ']' => {
+                depth = i32::max(depth - 1, 0);
+                side.push(c);
+            }
+            _ => side.push(c),
+        }
+        first = false;
+    }
+    let caret = if negated { "^" } else { "" };
+    if let [side] = sides.as_slice() {
+        out.extend(["[", caret, side, "]"]);
+        return;
+    }
+    // A side is one bracketed class, or bare members that need brackets.
+    let class = |side: &String| match side.starts_with('[') && side.ends_with(']') {
+        true => side.clone(),
+        false => format!("[{side}]"),
+    };
+    let mut both = String::new();
+    for side in &sides[1..] {
+        both.extend(["(?=", &class(side), ")"]);
+    }
+    both.push_str(&class(&sides[0]));
+    if negated {
+        out.extend(["(?:(?!", &both, r")[\x{0}-\x{10FFFF}])"]);
+    } else {
+        out.extend(["(?:", &both, ")"]);
+    }
 }
 
 /// One pass of llama.cpp's `unicode_regex_split` (`unicode.cpp:990-1088`).

@@ -13,6 +13,15 @@ Releases before `0.11.0` predate this file; their contents are in the git histor
 - HuggingFace BPE `tokenizer.json` files with a non-empty
   `model.continuing_subword_prefix` now load and tokenize their continuation
   symbols before applying BPE merges.
+- `tokenizer.json` files with a `CharDelimiterSplit` or, for BPE, a `BertPreTokenizer` now load.
+
+### Fixed
+
+- `\w` and `\d` in the expressions of a `tokenizer.json` or `Tokenizer::new` match letters and digits outside ASCII, as in HuggingFace and tiktoken.
+- The `Whitespace` pre-tokenizer drops whitespace instead of returning it as tokens.
+- WordPiece `tokenizer.json` files run the normalizer and pre-tokenizer they declare instead of always BERT's.
+- The `pcre2` backend tokenizes with the Kimi vocabularies, where most text gave no tokens.
+- The `pcre2` backend splits text with U+180E, and `\p{Han}` next to CJK punctuation, like the default backend.
 
 ## [0.22.2] - 2026-11-06
 

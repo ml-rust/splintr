@@ -450,7 +450,10 @@ fn walk(v: &Value, ops: &mut Vec<DecodeOp>) {
                         to,
                     });
                 } else if let Some(re) = p.get("Regex").and_then(Value::as_str) {
-                    if let Ok(compiled) = regexr::RegexBuilder::new(re).build() {
+                    if let Ok(compiled) =
+                        regexr::RegexBuilder::new(&super::tokenizer::with_unicode_classes(re))
+                            .build()
+                    {
                         ops.push(DecodeOp::Replace {
                             pattern: ReplacePattern::Regex(Box::new(compiled)),
                             to,

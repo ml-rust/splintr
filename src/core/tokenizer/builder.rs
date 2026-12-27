@@ -625,7 +625,9 @@ impl Tokenizer {
         let mut decoder: crate::core::decode_table::Decoder = decoder.into_iter().collect();
 
         // Compile regex
-        let regex = RegexBuilder::new(pattern).jit(true).build()?;
+        let regex = RegexBuilder::new(&super::backend::with_unicode_classes(pattern))
+            .jit(true)
+            .build()?;
 
         // Build the special-token matcher (shared with the other backends) from
         // the declared set, then reduce it to the plain name→id map the decode

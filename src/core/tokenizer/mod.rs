@@ -11,6 +11,8 @@ pub(crate) mod scanner;
 mod tests;
 mod types;
 
+pub(crate) use backend::with_unicode_classes;
+
 pub use agent_tokens::{
     cl100k_agent_tokens, codellama_agent_tokens, deepseek_v3_agent_tokens, gemma2_agent_tokens,
     gemma3_agent_tokens, gemma4_agent_tokens, glm4_agent_tokens, gpt_oss_agent_tokens,

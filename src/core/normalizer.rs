@@ -184,7 +184,7 @@ impl NormOp {
     /// build — the caller must surface that as an error rather than substitute a
     /// different (literal) operation, which would silently mis-normalize.
     pub fn replace_regex(pattern: &str, to: String) -> Option<Self> {
-        RegexBuilder::new(pattern)
+        RegexBuilder::new(&super::tokenizer::with_unicode_classes(pattern))
             .build()
             .ok()
             .map(|re| NormOp::ReplaceRegex {

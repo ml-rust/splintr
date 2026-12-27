@@ -16,6 +16,31 @@ pub(super) fn whitespace_regex() -> Result<super::stage::SplitMatcher, Tokenizer
     super::stage::SplitMatcher::compile(r"\w+|[^\w\s]+")
 }
 
+/// Stage types of a `pre_tokenizer` JSON value that [`parse`] cannot run.
+pub(crate) fn unsupported(pre: Option<&Value>) -> Vec<String> {
+    fn walk(v: &Value, names: &mut Vec<String>) {
+        match v.get("type").and_then(Value::as_str) {
+            Some("Sequence") => v
+                .get("pretokenizers")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .for_each(|item| walk(item, names)),
+            Some(
+                "ByteLevel" | "Split" | "Digits" | "Punctuation" | "WhitespaceSplit" | "Whitespace"
+                | "BertPreTokenizer" | "CharDelimiterSplit" | "Metaspace",
+            ) => {}
+            Some(other) => names.push(other.to_string()),
+            None => names.push("(no type)".to_string()),
+        }
+    }
+    let mut names = Vec::new();
+    if let Some(pre) = pre.filter(|v| !v.is_null()) {
+        walk(pre, &mut names);
+    }
+    names
+}
+
 /// Build a [`PreTokenizer`] from a `pre_tokenizer` JSON value. Returns `None`
 /// when there is no usable pre-tokenizer.
 ///
@@ -80,6 +105,22 @@ pub(crate) fn parse(pre: Option<&Value>) -> Result<Option<PreTokenizer>, Tokeniz
             }),
             Some("WhitespaceSplit") => stages.push(PreTokStage::WhitespaceSplit),
             Some("Whitespace") => stages.push(PreTokStage::Whitespace),
+            Some("BertPreTokenizer") => stages.extend([
+                PreTokStage::WhitespaceSplit,
+                PreTokStage::Punctuation {
+                    behavior: SplitBehavior::Isolated,
+                },
+            ]),
+            Some("CharDelimiterSplit") => {
+                if let Some(delimiter) = v.get("delimiter").and_then(Value::as_str) {
+                    stages.push(PreTokStage::Split {
+                        pattern: SplitPattern::Literal(delimiter.to_string()),
+                        behavior: SplitBehavior::Removed,
+                        invert: false,
+                    });
+                }
+            }
+            // `Metaspace` belongs to the backends; the rest is `unsupported`'s.
             _ => {}
         }
     }

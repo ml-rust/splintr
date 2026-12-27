@@ -9,7 +9,9 @@
 
 use std::borrow::Cow;
 
+use super::normalizer::Normalizer;
 use super::policy::{PolicyError, SpecialDecode, SpecialMode};
+use super::pretokenizer::PreTokenizer;
 use super::streaming::{
     ByteFallbackRule, DecodePost, DecodeState, RenderRules, StreamingDecoder, Surfaces,
     WordSeparator,
@@ -104,6 +106,10 @@ pub struct WordPieceTokenizer {
     /// vocabulary's own bracket-named specials, resolved at construction, plus
     /// whatever the source file declares via `with_special_decode_ids`.
     special_decode: rustc_hash::FxHashSet<u32>,
+    /// Normalization a file declares other than `BertNormalizer`, run first.
+    normalizer: Normalizer,
+    /// Splitting a file declares other than `BertPreTokenizer`, in its place.
+    pre_tokenizer: Option<PreTokenizer>,
 }
 
 impl WordPieceTokenizer {
@@ -221,6 +227,8 @@ impl WordPieceTokenizer {
             pad_token_id,
             added: None,
             special_decode,
+            normalizer: Normalizer::default(),
+            pre_tokenizer: None,
         }
     }
 
@@ -240,6 +248,18 @@ impl WordPieceTokenizer {
     /// explicit value out of a config need to say anything at all.
     pub fn with_strip_accents(mut self, strip_accents: bool) -> Self {
         self.strip_accents = strip_accents;
+        self
+    }
+
+    /// Normalize with `normalizer` ahead of the `BertNormalizer` flags, and split
+    /// with `pre_tokenizer`, when there is one, instead of as BERT does.
+    pub(crate) fn with_pipeline(
+        mut self,
+        normalizer: Normalizer,
+        pre_tokenizer: Option<PreTokenizer>,
+    ) -> Self {
+        self.normalizer = normalizer;
+        self.pre_tokenizer = pre_tokenizer;
         self
     }
 
@@ -576,11 +596,14 @@ impl WordPieceTokenizer {
     /// Public on every backend, so a caller holding a concrete tokenizer has the
     /// same escape hatch regardless of which one it is.
     pub fn encode_ordinary(&self, text: &str) -> Vec<u32> {
-        let prepared = self.basic_normalize(text);
+        let normalized = self.normalizer.normalize(text);
+        let prepared = self.basic_normalize(&normalized);
         let mut ids = Vec::new();
-        Self::for_each_basic_token(&prepared, |word| {
-            self.wordpiece_tokenize_into(word, &mut ids)
-        });
+        let mut segment = |word: &str| self.wordpiece_tokenize_into(word, &mut ids);
+        match &self.pre_tokenizer {
+            Some(stages) => stages.for_each_piece(&prepared, segment),
+            None => Self::for_each_basic_token(&prepared, &mut segment),
+        }
         ids
     }
 

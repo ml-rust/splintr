@@ -629,6 +629,46 @@ fn test_pcre2_backend() {
     assert_eq!(decoded, text);
 }
 
+/// Both engines split alike with the expressions of every bundled vocabulary.
+#[cfg(feature = "pcre2")]
+#[test]
+fn pcre2_splits_like_regexr() {
+    use super::backend::compile_pattern;
+    use super::patterns::*;
+    let texts = [
+        "J",
+        "Hello wORLD it's 12345 days",
+        "a \u{180e}b\u{180e}  \n\n c",
+        "漢字かな。\n。== Привет don'T",
+        "x\u{85}y\u{a0}\u{3000}z ...]&&[",
+    ];
+    let intersections = [
+        r"[\p{L}&&[^\p{Lu}]]+|\p{N}",
+        r"[^\p{L}&&[a-z]]|[a-z]+",
+        r"[a-z&&aeiou]|[^a]|a",
+    ];
+    let bundled = [
+        CL100K_BASE_PATTERN,
+        O200K_BASE_PATTERN,
+        LLAMA3_PATTERN,
+        KIMI_PATTERN,
+        QWEN2_PATTERN,
+        MISTRAL_V3_PATTERN,
+        GPT2_PATTERN,
+    ];
+    for pattern in bundled.into_iter().chain(intersections) {
+        let regexr = compile_pattern(pattern, false, true).unwrap();
+        let pcre2 = compile_pattern(pattern, true, true).unwrap();
+        for text in texts {
+            assert_eq!(
+                pcre2.find_iter(text),
+                regexr.find_iter(text),
+                "{pattern} on {text:?}"
+            );
+        }
+    }
+}
+
 #[cfg(not(feature = "pcre2"))]
 #[test]
 fn test_pcre2_not_enabled() {

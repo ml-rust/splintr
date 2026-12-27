@@ -1808,3 +1808,58 @@ fn special_false_in_the_json_is_read_under_allow_and_ordinary() {
     assert_eq!(tok.encode_with("<c>", &ordinary).unwrap(), [2, 5, 4]);
     assert_eq!(tok.encode_with("<d>", &ordinary).unwrap(), [2, 6, 4]);
 }
+
+/// A WordPiece file runs the normalizer and pre-tokenizer it declares, not
+/// always BERT's.
+#[test]
+fn wordpiece_runs_the_declared_pipeline() {
+    let load = |extra: &str| {
+        let json = format!(
+            r###"{{{extra}
+            "model": {{"type": "WordPiece", "unk_token": "[UNK]",
+                "continuing_subword_prefix": "##", "max_input_chars_per_word": 100,
+                "vocab": {{"[UNK]": 0, "漢字": 1, "漢": 2, "字": 3, "...": 4, ".": 5,
+                    "a": 6, "##-": 7, "##a": 8, "-": 9, "é": 10}}}}}}"###
+        );
+        from_json_bytes(json.as_bytes())
+    };
+    let encode = |extra: &str, text: &str| load(extra).unwrap().encode_raw(text);
+    let bert = r#""normalizer": {"type": "BertNormalizer", "lowercase": false},
+        "pre_tokenizer": {"type": "BertPreTokenizer"},"#;
+    assert_eq!(encode(bert, "漢字... a-a"), [2, 3, 5, 5, 5, 6, 9, 6]);
+    let words = r#""pre_tokenizer": {"type": "Whitespace"},"#;
+    assert_eq!(encode(words, "漢字... a-a é"), [1, 4, 6, 9, 6, 10]);
+    let spaces = r#""normalizer": {"type": "Lowercase"},
+        "pre_tokenizer": {"type": "WhitespaceSplit"},"#;
+    assert_eq!(encode(spaces, "漢字 A-A É"), [1, 6, 7, 8, 10]);
+    let nfc = r#""normalizer": {"type": "NFC"}, "pre_tokenizer": {"type": "Whitespace"},"#;
+    assert_eq!(encode(nfc, "e\u{301}"), [10]);
+    assert!(load(r#""pre_tokenizer": {"type": "UnicodeScripts"},"#).is_err());
+}
+
+/// Every splitter of a BPE file, on letters and digits outside ASCII.
+#[test]
+fn bpe_splitters_read_words_as_unicode() {
+    let split = |pre: &str| {
+        let json = format!(
+            r#"{{"pre_tokenizer": {pre},
+            "model": {{"type": "BPE", "vocab": {{"a": 0}}, "merges": []}}}}"#
+        );
+        let tok = from_json_bytes(json.as_bytes()).unwrap();
+        tok.pre_tokenize("Привет é-漢字.. a٣").unwrap()
+    };
+    let words = ["Привет", "é", "-", "漢字", "..", "a٣"];
+    assert_eq!(split(r#"{"type": "Whitespace"}"#), words);
+    let bert = ["Привет", "é", "-", "漢字", ".", ".", "a٣"];
+    assert_eq!(split(r#"{"type": "BertPreTokenizer"}"#), bert);
+    let regex = |re: &str, behavior: &str, invert: bool| {
+        split(&format!(
+            r#"{{"type": "Split", "pattern": {{"Regex": "{re}"}},
+                "behavior": "{behavior}", "invert": {invert}}}"#
+        ))
+    };
+    assert_eq!(regex(r"\\w+|[^\\w\\s]+", "Removed", true), words);
+    assert_eq!(regex(r"\\d", "Removed", false), ["Привет é-漢字.. a"]);
+    let char = split(r#"{"type": "CharDelimiterSplit", "delimiter": "-"}"#);
+    assert_eq!(char, ["Привет é", "漢字.. a٣"]);
+}

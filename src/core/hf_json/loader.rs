@@ -12,6 +12,7 @@ use std::marker::PhantomData;
 use super::super::byte_level::byte_level_decode;
 use super::super::decode_table::Decoder;
 use super::super::normalizer::Normalizer;
+use super::super::pretokenizer::{self, PreTokenizer};
 use super::super::sentencepiece::SentencePieceTokenizer;
 use super::super::tokenizer::Tokenizer;
 use super::super::wordpiece::WordPieceTokenizer;
@@ -21,7 +22,7 @@ use super::super::encoder::Encoder;
 use super::super::policy;
 use super::components::{
     find_added_token, parse_bert_norm, parse_norm_ops, parse_pre_tokenizer,
-    parse_special_decode_ids, parse_special_tokens, parse_unk_id,
+    parse_special_decode_ids, parse_special_tokens, parse_unk_id, BertNorm,
 };
 use super::HfJsonError;
 
@@ -443,7 +444,7 @@ fn build_bpe(
     // Use the multi-stage pre-tokenizer engine when the json declares a pipeline
     // (Digits/Punctuation/Sequence/Split/…). It emits already byte-level-encoded
     // pieces, so the tokenizer itself must not re-encode (plain `new`).
-    let engine = super::super::pretokenizer::parse(root.get("pre_tokenizer"))?;
+    let engine = pretokenizer::parse(root.get("pre_tokenizer"))?;
 
     // Guess guard: a pre_tokenizer was declared, but neither the multi-stage
     // engine recognized a stage nor the distiller anchored a splitter
@@ -873,13 +874,34 @@ fn build_unigram(root: &Value, model: &Value) -> Result<Backend, HfJsonError> {
     // drop what they split on — run ahead of it. The stage parser does not model
     // `Metaspace`, precisely because this backend implements it, so a plain
     // `Metaspace` pre-tokenizer parses to no stages and nothing changes here.
-    let tok = match super::super::pretokenizer::parse(root.get("pre_tokenizer"))? {
+    let tok = match pretokenizer::parse(root.get("pre_tokenizer"))? {
         // A ByteLevel pipeline rewrites pieces into the GPT-2 byte alphabet,
         // which a `▁`-marked Unigram vocabulary cannot match.
         Some(pt) if !pt.byte_level() => tok.with_word_split(pt),
         _ => tok,
     };
     Ok(Backend::Unigram(tok))
+}
+
+/// The pre-tokenizer stages a WordPiece file declares, refusing one that cannot
+/// run: no other stage settles the split for it.
+fn wordpiece_stages(root: &Value) -> Result<Option<PreTokenizer>, HfJsonError> {
+    let pre = root.get("pre_tokenizer");
+    let unsupported = pretokenizer::unsupported(pre);
+    if !unsupported.is_empty() {
+        return Err(HfJsonError::UnsupportedPreTokenizer(unsupported.join(", ")));
+    }
+    Ok(pretokenizer::parse(pre)?)
+}
+
+/// Whether `node`, or a `Sequence` in it listing its items under `items`, is a
+/// `ty`.
+fn contains_type(node: &Value, ty: &str, items: &str) -> bool {
+    node.get("type").and_then(Value::as_str) == Some(ty)
+        || node
+            .get(items)
+            .and_then(Value::as_array)
+            .is_some_and(|list| list.iter().any(|item| contains_type(item, ty, items)))
 }
 
 fn build_wordpiece(root: &Value, model: &Value) -> Result<Backend, HfJsonError> {
@@ -916,7 +938,19 @@ fn build_wordpiece(root: &Value, model: &Value) -> Result<Backend, HfJsonError> 
         .and_then(Value::as_u64)
         .unwrap_or(100) as usize;
 
-    let norm = parse_bert_norm(root.get("normalizer"));
+    // `BertNormalizer` is fused into the backend as flags. Any other pipeline is
+    // run as declared, with the flags off.
+    let declared = root.get("normalizer").filter(|v| !v.is_null());
+    let bert = declared.is_some_and(|v| contains_type(v, "BertNormalizer", "normalizers"));
+    let (norm, ops) = match bert {
+        true => (parse_bert_norm(declared), Vec::new()),
+        false => (BertNorm::off(), parse_norm_ops(declared)?),
+    };
+    // So is `BertPreTokenizer`, which also stands in for a file declaring none.
+    let stages = match root.get("pre_tokenizer") {
+        Some(v) if v.get("type").and_then(Value::as_str) == Some("BertPreTokenizer") => None,
+        _ => wordpiece_stages(root)?,
+    };
     // Continuation prefix from the model (default "##"); empty string disables it.
     let prefix = model
         .get("continuing_subword_prefix")
@@ -939,6 +973,7 @@ fn build_wordpiece(root: &Value, model: &Value) -> Result<Backend, HfJsonError> 
     // vocabulary entries.
     .with_strip_accents(norm.strip_accents)
     .with_added_tokens(parse_special_tokens(root))?
-    .with_special_decode_ids(parse_special_decode_ids(root));
+    .with_special_decode_ids(parse_special_decode_ids(root))
+    .with_pipeline(Normalizer::new(ops), stages);
     Ok(Backend::WordPiece(tok))
 }

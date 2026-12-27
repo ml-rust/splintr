@@ -1,6 +1,7 @@
 use super::spec::Behavior;
 use super::split::{split_digits, split_punctuation, split_regex};
 use crate::core::byte_level::{byte_level_encode, byte_level_encode_into};
+use crate::core::tokenizer::with_unicode_classes;
 
 /// Where a `Split` stage's matches come from.
 ///
@@ -34,7 +35,9 @@ impl SplitMatcher {
                 stream: crate::core::tokenizer::scanner::streaming_for_pattern(pattern),
             }),
             None => Ok(SplitMatcher::Regex(Box::new(
-                regexr::RegexBuilder::new(pattern).jit(true).build()?,
+                regexr::RegexBuilder::new(&with_unicode_classes(pattern))
+                    .jit(true)
+                    .build()?,
             ))),
         }
     }
@@ -113,7 +116,8 @@ impl Stage {
             Stage::Punctuation { behavior } => split_punctuation(piece, *behavior, out),
             Stage::Fused(walk) => walk(piece, out),
             Stage::WhitespaceSplit => piece.split_whitespace().for_each(out),
-            Stage::Whitespace { re } => split_regex(piece, re, Behavior::Isolated, false, out),
+            // What the expression skips is whitespace, and HuggingFace drops it.
+            Stage::Whitespace { re } => split_regex(piece, re, Behavior::Removed, true, out),
             Stage::ByteLevel { .. } => {
                 unreachable!("ByteLevel rewrites content and is driven through apply_owned")
             }

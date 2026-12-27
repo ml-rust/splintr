@@ -79,7 +79,7 @@ pub enum PreTokStage {
     Punctuation { behavior: SplitBehavior },
     /// Split on whitespace, dropping it.
     WhitespaceSplit,
-    /// GPT-2 word regex (`\w+|[^\w\s]+`) without byte-encoding.
+    /// Words and runs of punctuation (`\w+|[^\w\s]+`), dropping whitespace.
     Whitespace,
 }
 

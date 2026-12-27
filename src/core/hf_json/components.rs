@@ -286,6 +286,18 @@ pub(super) struct BertNorm {
     pub clean_text: bool,
 }
 
+impl BertNorm {
+    /// Text left as it is.
+    pub(super) fn off() -> Self {
+        BertNorm {
+            lowercase: false,
+            strip_accents: false,
+            handle_chinese_chars: false,
+            clean_text: false,
+        }
+    }
+}
+
 /// State threaded through the [`parse_bert_norm`] walk. A struct rather than a
 /// pile of `&mut` arguments because `strip_accents` is only interpretable next
 /// to the node that set it.
